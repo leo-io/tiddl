@@ -1,9 +1,16 @@
+import shutil
 import typer
 from datetime import datetime
 from time import time, sleep
 from rich.console import Console
 
-from tiddl.cli.utils.auth.core import load_auth_data, save_auth_data, AuthData
+from tiddl.cli.utils.auth.core import (
+    AUTH_DATA_FILE,
+    AuthData,
+    auth_data_from_web_token,
+    load_auth_data,
+    save_auth_data,
+)
 from tiddl.core.auth import AuthAPI, AuthClientError
 
 from typing_extensions import Annotated
@@ -24,7 +31,51 @@ def login(
             "--no-browser", "-n", help="Do not open browser."
         ),
     ] = False,
+    TOKEN: Annotated[
+        str | None,
+        typer.Option(
+            "--token",
+            "-t",
+            envvar="TIDDL_TOKEN",
+            help="Use an access token from the Tidal web player instead of device login.",
+        ),
+    ] = None,
+    REFRESH_TOKEN: Annotated[
+        str | None,
+        typer.Option(
+            "--refresh-token",
+            help="Refresh token to use when the given token expires.",
+        ),
+    ] = None,
 ):
+    if TOKEN:
+        try:
+            new_auth_data = auth_data_from_web_token(
+                TOKEN.removeprefix("Bearer ").strip(), REFRESH_TOKEN
+            )
+        except ValueError as e:
+            console.print(f"[bold red]{e}")
+            raise typer.Exit(1)
+
+        old = load_auth_data()
+
+        if old.token:
+            shutil.copy2(AUTH_DATA_FILE, AUTH_DATA_FILE.with_suffix(".json.bak"))
+            AUTH_DATA_FILE.with_suffix(".json.bak").chmod(0o600)
+            # keep the old refresh token as a fallback when none was given
+            new_auth_data.refresh_token = REFRESH_TOKEN or old.refresh_token
+
+        save_auth_data(new_auth_data)
+
+        console.print("[bold green]Logged in with web token!")
+
+        if new_auth_data.refresh_token is None:
+            console.print(
+                "[yellow]No refresh token, login will stop working "
+                f"at {datetime.fromtimestamp(new_auth_data.expires_at)}."
+            )
+        return
+
     loaded_auth_data = load_auth_data()
 
     if loaded_auth_data.token:

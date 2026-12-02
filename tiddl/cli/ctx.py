@@ -41,9 +41,12 @@ class ContextObject:
         assert auth_data.country_code, "Country Code is missing. Use `tiddl auth login`"
 
         refresh_token = auth_data.refresh_token
-        assert refresh_token, "Refresh Token is missing. Use `tiddl auth login`"
 
         def on_token_expiry() -> str | None:
+            # web tokens may have no refresh token, nothing to renew then
+            if not refresh_token:
+                return None
+
             auth_response = self.auth_api.refresh_token(refresh_token)
             auth_data.token = auth_response.access_token
             auth_data.expires_at = auth_response.expires_in + int(time())
@@ -60,7 +63,7 @@ class ContextObject:
             cache_name=APP_PATH / "api_cache",
             omit_cache=self.api_omit_cache,
             debug_path=self.debug_path,
-            on_token_expiry=on_token_expiry,
+            on_token_expiry=on_token_expiry if refresh_token else None,
         )
 
         self._api = TidalAPI(client, auth_data.user_id, auth_data.country_code)
